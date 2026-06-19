@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { HermesConnection } from '@/global'
 
-// Keep profile.ts's side-effecting imports inert: the gateway socket layer and
-// the REST query client must not run for real in a unit test.
+// Keep profile.ts's side-effecting imports inert: the gateway socket layer,
+// storage persistence and REST query client must not run for real in unit tests.
 const ensureGatewayForProfile = vi.fn(async () => undefined)
 const $gateway = atom<unknown>({ id: 'live-socket' })
 
@@ -14,8 +14,30 @@ vi.mock('@/hermes', () => ({
   setApiRequestProfile: vi.fn()
 }))
 vi.mock('@/lib/query-client', () => ({ queryClient: { invalidateQueries: vi.fn() } }))
+vi.mock('@/lib/storage', () => ({
+  arraysEqual: (a: unknown[], b: unknown[]) => a.length === b.length && a.every((value, index) => value === b[index]),
+  persistBoolean: vi.fn(),
+  persistString: vi.fn(),
+  persistStringArray: vi.fn(),
+  persistStringRecord: vi.fn(),
+  storedBoolean: vi.fn(() => false),
+  storedString: vi.fn(() => null),
+  storedStringArray: vi.fn(() => []),
+  storedStringRecord: vi.fn(() => ({}))
+}))
 
-const { $activeGatewayProfile, ensureGatewayProfile } = await import('./profile')
+const {
+  $activeGatewayProfile,
+  $newChatProfile,
+  $profileOrder,
+  $profileScope,
+  $profiles,
+  $selectedProfileScope,
+  $showAllProfiles,
+  cycleProfile,
+  ensureGatewayProfile,
+  selectProfile
+} = await import('./profile')
 const { $connection } = await import('./session')
 
 const remoteConn = (over: Partial<HermesConnection> = {}): HermesConnection =>
@@ -30,7 +52,12 @@ beforeEach(() => {
   getConnection.mockReset()
   ensureGatewayForProfile.mockClear()
   $gateway.set({ id: 'live-socket' })
+  $profiles.set([])
+  $profileOrder.set([])
   $activeGatewayProfile.set('default')
+  $selectedProfileScope.set('default')
+  $showAllProfiles.set(false)
+  $newChatProfile.set(null)
   $connection.set(localConn())
   vi.stubGlobal('window', { hermesDesktop: { getConnection } })
 })
@@ -85,5 +112,45 @@ describe('ensureGatewayProfile → $connection sync (#46651)', () => {
     expect(getConnection).not.toHaveBeenCalled()
     expect(ensureGatewayForProfile).not.toHaveBeenCalled()
     expect($connection.get()?.mode).toBe('remote')
+  })
+})
+
+describe('profile sidebar scope', () => {
+  beforeEach(() => {
+    ensureGatewayForProfile.mockClear()
+    $profiles.set([
+      { name: 'default', path: '', is_default: true } as never,
+      { name: 'google_search_agent', path: '', is_default: false } as never,
+      { name: 'investment_agent', path: '', is_default: false } as never
+    ])
+    $profileOrder.set([])
+    $activeGatewayProfile.set('default')
+    $selectedProfileScope.set('default')
+    $showAllProfiles.set(false)
+    $newChatProfile.set(null)
+  })
+
+  it('shows the selected profile history immediately without waiting for gateway connection', () => {
+    selectProfile('google_search_agent')
+
+    expect($profileScope.get()).toBe('google_search_agent')
+    expect($newChatProfile.get()).toBe('google_search_agent')
+    expect(ensureGatewayForProfile).toHaveBeenCalledWith('google_search_agent')
+  })
+
+  it('does not let live gateway changes overwrite the browsed sidebar profile', () => {
+    selectProfile('investment_agent')
+    $activeGatewayProfile.set('default')
+
+    expect($profileScope.get()).toBe('investment_agent')
+  })
+
+  it('cycles from the selected sidebar profile, not the live gateway profile', () => {
+    $activeGatewayProfile.set('default')
+    $selectedProfileScope.set('google_search_agent')
+
+    cycleProfile(1)
+
+    expect($profileScope.get()).toBe('investment_agent')
   })
 })
