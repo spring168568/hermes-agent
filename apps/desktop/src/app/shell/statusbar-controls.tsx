@@ -87,6 +87,9 @@ export function StatusbarControls({ className, leftItems = [], items = [], ...pr
 }
 
 function StatusbarItemView({ item, navigate }: { item: StatusbarItem; navigate: ReturnType<typeof useNavigate> }) {
+  const accessibleTitle =
+    item.title ?? (typeof item.label === 'string' ? item.label : typeof item.detail === 'string' ? item.detail : undefined)
+
   const content = (
     <>
       {item.icon}
@@ -99,7 +102,13 @@ function StatusbarItemView({ item, navigate }: { item: StatusbarItem; navigate: 
     return (
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <button className={cn(STATUSBAR_ACTION_CLASS, item.className)} disabled={item.disabled} type="button">
+          <button
+            aria-label={accessibleTitle}
+            className={cn(STATUSBAR_ACTION_CLASS, item.className)}
+            disabled={item.disabled}
+            title={accessibleTitle}
+            type="button"
+          >
             {content}
           </button>
         </DropdownMenuTrigger>
@@ -164,7 +173,14 @@ function StatusbarItemView({ item, navigate }: { item: StatusbarItem; navigate: 
 
   if (item.href || item.variant === 'link') {
     return (
-      <a className={cn(STATUSBAR_ACTION_CLASS, item.className)} href={item.href} rel="noreferrer" target="_blank">
+      <a
+        aria-label={accessibleTitle}
+        className={cn(STATUSBAR_ACTION_CLASS, item.className)}
+        href={item.href}
+        rel="noreferrer"
+        target="_blank"
+        title={accessibleTitle}
+      >
         {content}
       </a>
     )
@@ -172,6 +188,7 @@ function StatusbarItemView({ item, navigate }: { item: StatusbarItem; navigate: 
 
   return (
     <button
+      aria-label={accessibleTitle}
       className={cn(STATUSBAR_ACTION_CLASS, item.className)}
       disabled={item.disabled}
       onClick={event => {
@@ -181,6 +198,7 @@ function StatusbarItemView({ item, navigate }: { item: StatusbarItem; navigate: 
 
         item.onSelect?.({ shiftKey: event.shiftKey })
       }}
+      title={accessibleTitle}
       type="button"
     >
       {content}

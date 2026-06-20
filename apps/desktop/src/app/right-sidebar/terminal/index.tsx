@@ -2,6 +2,7 @@ import '@xterm/xterm/css/xterm.css'
 
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
+import { KbdCombo } from '@/components/ui/kbd'
 import { Loader } from '@/components/ui/loader'
 import { Tip } from '@/components/ui/tooltip'
 import { useI18n } from '@/i18n'
@@ -9,7 +10,6 @@ import { useI18n } from '@/i18n'
 import { SidebarPanelLabel } from '../../shell/sidebar-label'
 import { setTerminalTakeover } from '../store'
 
-import { KbdCombo } from '@/components/ui/kbd'
 import { useTerminalSession } from './use-terminal-session'
 
 interface TerminalTabProps {
@@ -79,8 +79,10 @@ export function TerminalTab({ cwd, onAddSelectionToChat }: TerminalTabProps) {
             with the app and follows light/dark; the xterm canvas itself is
             painted the resolved surface color in use-terminal-session. */}
         <div
+          aria-label={`${shellName} terminal`}
           className="h-full min-h-0 overflow-hidden text-(--ui-text-secondary) [&_.xterm]:h-full [&_.xterm-screen]:bg-(--ui-editor-surface-background)! [&_.xterm-viewport]:bg-(--ui-editor-surface-background)!"
           ref={hostRef}
+          role="region"
         />
       </div>
     </div>
