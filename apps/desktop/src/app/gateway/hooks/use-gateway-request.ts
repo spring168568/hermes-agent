@@ -3,8 +3,6 @@ import { useCallback, useEffect, useRef } from 'react'
 
 import type { HermesGateway } from '@/hermes'
 import { isGatewayReauthRequired, resolveGatewayWsUrl } from '@/lib/gateway-ws-url'
-import { $gateway, ensureActiveGatewayOpen, isActivePrimary } from '@/store/gateway'
-import { $activeGatewayProfile } from '@/store/profile'
 import { $gatewayState, setConnection } from '@/store/session'
 
 export function useGatewayRequest() {
@@ -25,16 +23,6 @@ export function useGatewayRequest() {
   useEffect(() => {
     gatewayStateRef.current = gatewayState
   }, [gatewayState])
-
-  // Track the active gateway (primary or a background profile's socket) so
-  // outbound requests and overlay props always target the focused profile.
-  useEffect(
-    () =>
-      $gateway.subscribe(gateway => {
-        gatewayRef.current = gateway as HermesGateway | null
-      }),
-    []
-  )
 
   const ensureGatewayOpen = useCallback(async () => {
     const existing = gatewayRef.current
@@ -61,10 +49,7 @@ export function useGatewayRequest() {
       reauthErrorRef.current = null
 
       try {
-        // Reconnect to whichever profile the gateway is currently routed to (not
-        // always the primary), so a sleep/wake reconnect keeps the user on the
-        // profile they were chatting in.
-        const conn = await desktop.getConnection($activeGatewayProfile.get())
+        const conn = await desktop.getConnection()
         connectionRef.current = conn
         setConnection(conn)
         // Re-mint the WS URL before reconnecting. OAuth tickets are single-use
@@ -110,10 +95,7 @@ export function useGatewayRequest() {
           throw error
         }
 
-        // Primary keeps the OAuth-aware reconnect (remote gateways re-mint a
-        // single-use ticket); background profiles are always local pool
-        // backends, so the registry handles their reconnect with no reauth.
-        const recovered = isActivePrimary() ? await ensureGatewayOpen() : await ensureActiveGatewayOpen()
+        const recovered = await ensureGatewayOpen()
 
         if (!recovered) {
           // Prefer the reauth error from the failed reconnect (OAuth session

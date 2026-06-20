@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import {
   $approvalRequest,
@@ -12,21 +12,13 @@ import {
   setSecretRequest,
   setSudoRequest
 } from './prompts'
-import { $activeSessionId } from './session'
-
-// Prompts are parked per-session; the exported $*Request views are scoped to the
-// active session, so each test focuses the session it's asserting on.
-beforeEach(() => {
-  $activeSessionId.set('s1')
-})
 
 afterEach(() => {
   clearAllPrompts()
-  $activeSessionId.set(null)
 })
 
 describe('approval prompt store', () => {
-  it('holds the active session-keyed approval request', () => {
+  it('holds the most recent session-keyed approval request', () => {
     setApprovalRequest({ command: 'rm -rf /tmp/x', description: 'recursive delete', sessionId: 's1' })
 
     expect($approvalRequest.get()).toEqual({
@@ -36,48 +28,31 @@ describe('approval prompt store', () => {
     })
   })
 
-  it('parks a background session prompt out of the active view', () => {
-    setApprovalRequest({ command: 'x', description: 'd', sessionId: 's2' })
-
-    // Not visible while s1 is focused …
-    expect($approvalRequest.get()).toBeNull()
-
-    // … but surfaces once the user switches to the session that raised it.
-    $activeSessionId.set('s2')
-    expect($approvalRequest.get()?.sessionId).toBe('s2')
-  })
-
-  it('clears the active session prompt', () => {
+  it('clears unconditionally (approval is session-keyed, no request id)', () => {
     setApprovalRequest({ command: 'x', description: 'd', sessionId: 's1' })
-    clearApprovalRequest('s1')
+    clearApprovalRequest()
 
     expect($approvalRequest.get()).toBeNull()
-  })
-
-  it('carries allowPermanent so the bar can hide "Always allow"', () => {
-    setApprovalRequest({ allowPermanent: false, command: 'curl x | bash', description: 'content-security', sessionId: 's1' })
-
-    expect($approvalRequest.get()?.allowPermanent).toBe(false)
   })
 })
 
 describe('sudo prompt store', () => {
   it('clears only when the request id matches the in-flight prompt', () => {
-    setSudoRequest({ requestId: 'abc', sessionId: 's1' })
+    setSudoRequest({ requestId: 'abc' })
 
     // A stale clear for a different request must NOT drop the live prompt —
     // otherwise a late response to a prior sudo ask would dismiss the current
     // one and leave the agent blocked.
-    clearSudoRequest('s1', 'stale')
-    expect($sudoRequest.get()).toEqual({ requestId: 'abc', sessionId: 's1' })
+    clearSudoRequest('stale')
+    expect($sudoRequest.get()).toEqual({ requestId: 'abc' })
 
-    clearSudoRequest('s1', 'abc')
+    clearSudoRequest('abc')
     expect($sudoRequest.get()).toBeNull()
   })
 
   it('clears unconditionally when no request id is given', () => {
-    setSudoRequest({ requestId: 'abc', sessionId: 's1' })
-    clearSudoRequest('s1')
+    setSudoRequest({ requestId: 'abc' })
+    clearSudoRequest()
 
     expect($sudoRequest.get()).toBeNull()
   })
@@ -85,43 +60,32 @@ describe('sudo prompt store', () => {
 
 describe('secret prompt store', () => {
   it('carries env var and prompt, and clears on id match', () => {
-    setSecretRequest({ requestId: 'r1', envVar: 'OPENAI_API_KEY', prompt: 'Paste your key', sessionId: 's1' })
+    setSecretRequest({ requestId: 'r1', envVar: 'OPENAI_API_KEY', prompt: 'Paste your key' })
 
     expect($secretRequest.get()).toEqual({
       requestId: 'r1',
       envVar: 'OPENAI_API_KEY',
-      prompt: 'Paste your key',
-      sessionId: 's1'
+      prompt: 'Paste your key'
     })
 
-    clearSecretRequest('s1', 'mismatch')
+    clearSecretRequest('mismatch')
     expect($secretRequest.get()).not.toBeNull()
 
-    clearSecretRequest('s1', 'r1')
+    clearSecretRequest('r1')
     expect($secretRequest.get()).toBeNull()
   })
 })
 
 describe('clearAllPrompts', () => {
-  it('drops every kind for one session at once (turn end / interrupt)', () => {
+  it('drops every in-flight prompt at once (turn end / interrupt)', () => {
     setApprovalRequest({ command: 'x', description: 'd', sessionId: 's1' })
-    setSudoRequest({ requestId: 'abc', sessionId: 's1' })
-    setSecretRequest({ requestId: 'r1', envVar: 'E', prompt: 'p', sessionId: 's1' })
+    setSudoRequest({ requestId: 'abc' })
+    setSecretRequest({ requestId: 'r1', envVar: 'E', prompt: 'p' })
 
-    clearAllPrompts('s1')
+    clearAllPrompts()
 
     expect($approvalRequest.get()).toBeNull()
     expect($sudoRequest.get()).toBeNull()
     expect($secretRequest.get()).toBeNull()
-  })
-
-  it('leaves other sessions parked prompts intact', () => {
-    setApprovalRequest({ command: 'x', description: 'd', sessionId: 's1' })
-    setApprovalRequest({ command: 'y', description: 'e', sessionId: 's2' })
-
-    clearAllPrompts('s1')
-
-    $activeSessionId.set('s2')
-    expect($approvalRequest.get()?.command).toBe('y')
   })
 })

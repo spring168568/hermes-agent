@@ -1,18 +1,18 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
-import { Tip } from '@/components/ui/tooltip'
-import { deleteSession, listAllProfileSessions, setSessionArchived } from '@/hermes'
-import { useI18n } from '@/i18n'
+import { t } from '@/store/i18n'
+import { deleteSession, listSessions, setSessionArchived } from '@/hermes'
 import { sessionTitle } from '@/lib/chat-runtime'
+import { useTranslation } from '@/hooks/use-translation'
 import { triggerHaptic } from '@/lib/haptics'
 import { Archive, ArchiveOff, FolderOpen, Loader2, Trash2 } from '@/lib/icons'
 import { notify, notifyError } from '@/store/notifications'
-import { applyConfiguredDefaultProjectDir, ensureDefaultWorkspaceCwd, setSessions } from '@/store/session'
+import { setSessions } from '@/store/session'
 import type { SessionInfo } from '@/types/hermes'
 
 import { EmptyState, ListRow, LoadingState, SectionHeading, SettingsContent } from './primitives'
-import { useDeepLinkHighlight } from './use-deep-link-highlight'
+import type { SearchProps } from './types'
 
 const ARCHIVED_FETCH_LIMIT = 200
 
@@ -32,9 +32,8 @@ function workspaceLabel(cwd: null | string | undefined): string {
   )
 }
 
-export function SessionsSettings() {
-  const { t } = useI18n()
-  const s = t.settings.sessions
+export function SessionsSettings({ query }: SearchProps) {
+  const { t } = useTranslation()
   const [sessions, setLocalSessions] = useState<SessionInfo[]>([])
   const [loading, setLoading] = useState(true)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -43,14 +42,14 @@ export function SessionsSettings() {
     setLoading(true)
 
     try {
-      const result = await listAllProfileSessions(ARCHIVED_FETCH_LIMIT, 0, 'only')
+      const result = await listSessions(ARCHIVED_FETCH_LIMIT, 0, 'only')
       setLocalSessions(result.sessions)
     } catch (err) {
-      notifyError(err, s.failedLoad)
+      notifyError(err, t('sessions.loadFailed'))
     } finally {
       setLoading(false)
     }
-  }, [s.failedLoad])
+  }, [])
 
   useEffect(() => {
     void load()
@@ -60,45 +59,51 @@ export function SessionsSettings() {
     setBusyId(session.id)
 
     try {
-      await setSessionArchived(session.id, false, session.profile)
+      await setSessionArchived(session.id, false)
       setLocalSessions(prev => prev.filter(s => s.id !== session.id))
       // Surface it again in the sidebar without waiting for a full refresh.
       setSessions(prev => [{ ...session, archived: false }, ...prev.filter(s => s.id !== session.id)])
       triggerHaptic('selection')
-      notify({ durationMs: 2_000, kind: 'success', message: s.restored })
+      notify({ durationMs: 2_000, kind: 'success', message: t('sessions.restored') })
     } catch (err) {
-      notifyError(err, s.unarchiveFailed)
+      notifyError(err, t('sessions.unarchiveFailed'))
     } finally {
       setBusyId(null)
     }
-  }, [s])
+  }, [])
 
   const remove = useCallback(async (session: SessionInfo) => {
-    if (!window.confirm(s.deleteConfirm(sessionTitle(session)))) {
+    if (!window.confirm(`Permanently delete "${sessionTitle(session)}"? This cannot be undone.`)) {
       return
     }
 
     setBusyId(session.id)
 
     try {
-      await deleteSession(session.id, session.profile)
+      await deleteSession(session.id)
       setLocalSessions(prev => prev.filter(s => s.id !== session.id))
       triggerHaptic('warning')
     } catch (err) {
-      notifyError(err, s.deleteFailed)
+      notifyError(err, t('sessions.deleteFailed'))
     } finally {
       setBusyId(null)
     }
-  }, [s])
+  }, [])
 
-  useDeepLinkHighlight({
-    elementId: id => `archived-session-${id}`,
-    param: 'session',
-    ready: id => !loading && sessions.some(session => session.id === id)
-  })
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+
+    if (!needle) {
+      return sessions
+    }
+
+    return sessions.filter(session =>
+      [sessionTitle(session), session.preview ?? '', session.cwd ?? ''].join(' ').toLowerCase().includes(needle)
+    )
+  }, [query, sessions])
 
   if (loading) {
-    return <LoadingState label={s.loading} />
+    return <LoadingState label={t('sessions.loadingArchived')} />
   }
 
   return (
@@ -108,55 +113,57 @@ export function SessionsSettings() {
       <SectionHeading
         icon={Archive}
         meta={sessions.length ? String(sessions.length) : undefined}
-        title={s.archivedTitle}
+        title={t('sessions.archivedTitle')}
       />
       <p className="mb-2 text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)">
-        {s.archivedIntro}
+        Archived chats are hidden from the sidebar but keep all their messages. Ctrl/⌘-click a chat in the sidebar to
+        archive it.
       </p>
 
-      {sessions.length === 0 ? (
-        <EmptyState description={s.emptyArchivedDesc} title={s.emptyArchivedTitle} />
+      {filtered.length === 0 ? (
+        <EmptyState
+          description={query.trim() ? t('sessions.noSearchMatch') : t('sessions.archiveHint')}
+          title={t('sessions.nothingArchivedTitle')}
+        />
       ) : (
-        <div className="grid gap-1">
-          {sessions.map(session => {
+        <div className="divide-y divide-border/30">
+          {filtered.map(session => {
             const label = workspaceLabel(session.cwd)
             const busy = busyId === session.id
 
             return (
-              <div className="scroll-mt-6 rounded-lg" id={`archived-session-${session.id}`} key={session.id}>
-                <ListRow
-                  action={
-                    <div className="flex items-center gap-1.5">
-                      <Button
-                        disabled={busy}
-                        onClick={() => void unarchive(session)}
-                        size="sm"
-                        type="button"
-                        variant="textStrong"
-                      >
-                        {busy ? <Loader2 className="size-3.5 animate-spin" /> : <ArchiveOff className="size-3.5" />}
-                        <span>{s.unarchive}</span>
-                      </Button>
-                      <Tip label={s.deletePermanently}>
-                        <Button
-                          aria-label={s.deletePermanently}
-                          className="text-muted-foreground hover:text-destructive"
-                          disabled={busy}
-                          onClick={() => void remove(session)}
-                          size="icon"
-                          type="button"
-                          variant="ghost"
-                        >
-                          <Trash2 className="size-3.5" />
-                        </Button>
-                      </Tip>
-                    </div>
-                  }
-                  description={session.preview || undefined}
-                  hint={label ? `${label} · ${s.messages(session.message_count)}` : s.messages(session.message_count)}
-                  title={sessionTitle(session)}
-                />
-              </div>
+              <ListRow
+                action={
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      disabled={busy}
+                      onClick={() => void unarchive(session)}
+                      size="sm"
+                      type="button"
+                      variant="outline"
+                    >
+                      {busy ? <Loader2 className="size-3.5 animate-spin" /> : <ArchiveOff className="size-3.5" />}
+                      <span>{t('sessions.unarchive')}</span>
+                    </Button>
+                    <Button
+                      aria-label={t('sessions.deletePermanentlyTitle')}
+                      className="text-muted-foreground hover:text-destructive"
+                      disabled={busy}
+                      onClick={() => void remove(session)}
+                      size="icon"
+                      title={t('sessions.deletePermanentlyTitle')}
+                      type="button"
+                      variant="ghost"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  </div>
+                }
+                description={session.preview || undefined}
+                hint={label ? `${label} · ${session.message_count} messages` : `${session.message_count} messages`}
+                key={session.id}
+                title={sessionTitle(session)}
+              />
             )
           })}
         </div>
@@ -169,8 +176,6 @@ export function SessionsSettings() {
 // builds on Windows used to spawn sessions in the install dir (`win-unpacked`
 // / Program Files), which buried any files Hermes wrote there.
 function DefaultProjectDirSetting() {
-  const { t } = useI18n()
-  const s = t.settings.sessions
   const [dir, setDir] = useState<null | string>(null)
   const [fallback, setFallback] = useState<string>('')
   const [busy, setBusy] = useState(false)
@@ -190,13 +195,9 @@ function DefaultProjectDirSetting() {
     let alive = true
 
     void settings.getDefaultProjectDir().then(result => {
-      if (!alive) {
-        return
-      }
-
+      if (!alive) return
       setDir(result.dir)
       setFallback(result.defaultLabel)
-      applyConfiguredDefaultProjectDir(result.dir)
     })
 
     return () => {
@@ -207,9 +208,7 @@ function DefaultProjectDirSetting() {
   const choose = useCallback(async () => {
     const settings = window.hermesDesktop?.settings
 
-    if (!settings) {
-      return
-    }
+    if (!settings) return
 
     setBusy(true)
 
@@ -222,58 +221,53 @@ function DefaultProjectDirSetting() {
 
       const result = await settings.setDefaultProjectDir(picked.dir)
       setDir(result.dir)
-      applyConfiguredDefaultProjectDir(result.dir)
-      notify({ durationMs: 4_000, kind: 'success', message: s.defaultDirUpdated })
+      notify({ durationMs: 2_000, kind: 'success', message: t('sessions.projectDirUpdated') })
     } catch (err) {
-      notifyError(err, s.updateDirFailed)
+      notifyError(err, t('sessions.updateDirFailed'))
     } finally {
       setBusy(false)
     }
-  }, [s])
+  }, [])
 
   const clear = useCallback(async () => {
     const settings = window.hermesDesktop?.settings
 
-    if (!settings) {
-      return
-    }
+    if (!settings) return
 
     setBusy(true)
 
     try {
       await settings.setDefaultProjectDir(null)
       setDir(null)
-      applyConfiguredDefaultProjectDir(null)
-      await ensureDefaultWorkspaceCwd()
     } catch (err) {
-      notifyError(err, s.clearDirFailed)
+      notifyError(err, t('sessions.clearDirFailed'))
     } finally {
       setBusy(false)
     }
-  }, [s])
+  }, [])
 
   return (
     <div className="mb-6">
-      <SectionHeading icon={FolderOpen} title={s.defaultDirTitle} />
+      <SectionHeading icon={FolderOpen} title={t('sessions.defaultProjectDirTitle')} />
       <p className="mb-2 text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)">
-        {s.defaultDirDesc}
+        New sessions start in this folder unless you pick another. Leave it unset to use your home directory.
       </p>
       <ListRow
         action={
           <div className="flex items-center gap-3">
             <Button disabled={busy} onClick={() => void choose()} size="sm" type="button" variant="textStrong">
               <FolderOpen className="size-3.5" />
-              <span>{dir ? s.change : s.choose}</span>
+              <span>{dir ? t('sessions.change') : t('sessions.choose')}</span>
             </Button>
             {dir && (
-              <Button disabled={busy} onClick={() => void clear()} size="sm" type="button" variant="text">
-                {s.clear}
+              <Button disabled={busy} onClick={() => void clear()} size="sm" type="button" variant="ghost">
+                Clear
               </Button>
             )}
           </div>
         }
-        description={dir || s.defaultsTo(fallback || '~')}
-        title={dir ? dir : s.notSet}
+        description={dir || `Defaults to ${fallback || '~/hermes-projects'}.`}
+        title={dir ? dir : 'Not set'}
       />
     </div>
   )

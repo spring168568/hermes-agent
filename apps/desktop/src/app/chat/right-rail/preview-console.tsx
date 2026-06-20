@@ -4,11 +4,11 @@ import { useEffect, useMemo, useRef } from 'react'
 
 import { requestComposerInsert } from '@/app/chat/composer/focus'
 import { CopyButton } from '@/components/ui/copy-button'
-import { Tip } from '@/components/ui/tooltip'
-import { useI18n } from '@/i18n'
 import { PanelBottom, Send, Trash2 } from '@/lib/icons'
 import { cn } from '@/lib/utils'
+import { t } from '@/store/i18n'
 import { notify } from '@/store/notifications'
+import { useLocaleSync } from '@/store/use-locale-sync'
 
 import type { ConsoleEntry, PreviewConsoleState } from './preview-console-state'
 
@@ -75,9 +75,6 @@ interface ConsoleRowProps {
 }
 
 function ConsoleRow({ copyText, log, onSend, onToggleSelect, selected }: ConsoleRowProps) {
-  const { t } = useI18n()
-  const copy = t.preview.console
-
   return (
     <div
       className={cn(
@@ -85,18 +82,17 @@ function ConsoleRow({ copyText, log, onSend, onToggleSelect, selected }: Console
         selected && 'border-border/60 bg-accent/40'
       )}
     >
-      <Tip label={selected ? copy.deselect : copy.select}>
-        <button
-          className={cn(
-            'mt-0.5 text-left uppercase opacity-70 transition-colors hover:opacity-100',
-            consoleLevelClass[log.level] ?? consoleLevelClass[0]
-          )}
-          onClick={onToggleSelect}
-          type="button"
-        >
-          {consoleLevelLabel[log.level] || 'log'}
-        </button>
-      </Tip>
+      <button
+        className={cn(
+          'mt-0.5 text-left uppercase opacity-70 transition-colors hover:opacity-100',
+          consoleLevelClass[log.level] ?? consoleLevelClass[0]
+        )}
+        onClick={onToggleSelect}
+        title={selected ? 'Deselect entry' : 'Select entry'}
+        type="button"
+      >
+        {consoleLevelLabel[log.level] || 'log'}
+      </button>
       <div className="min-w-0" data-selectable-text="true">
         <span className={cn('block wrap-break-word', consoleLevelClass[log.level] ?? consoleLevelClass[0])}>
           {log.message}
@@ -112,34 +108,32 @@ function ConsoleRow({ copyText, log, onSend, onToggleSelect, selected }: Console
         <CopyButton
           appearance="inline"
           className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          errorMessage={copy.copyFailed}
+          errorMessage="Could not copy console output"
           iconClassName="size-3"
-          label={copy.copyEntry}
+          label="Copy this entry"
           showLabel={false}
           text={copyText}
         />
-        <Tip label={copy.sendEntry}>
-          <button
-            className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            onClick={onSend}
-            type="button"
-          >
-            <Send className="size-3" />
-          </button>
-        </Tip>
+        <button
+          className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          onClick={onSend}
+          title="Send this entry to chat"
+          type="button"
+        >
+          <Send className="size-3" />
+        </button>
       </span>
     </div>
   )
 }
 
 export function PreviewConsoleTitlebarIcon({ consoleState }: { consoleState: PreviewConsoleState }) {
-  const { t } = useI18n()
   const logCount = useStore(consoleState.$logCount)
 
   return (
     <>
       <PanelBottom />
-      {logCount > 0 && <span className="sr-only">{t.preview.console.messages(logCount)}</span>}
+      {logCount > 0 && <span className="sr-only">{logCount} console messages</span>}
     </>
   )
 }
@@ -157,8 +151,8 @@ export function PreviewConsolePanel({
   consoleState,
   startConsoleResize
 }: PreviewConsolePanelProps) {
-  const { t } = useI18n()
-  const copy = t.preview.console
+  useLocaleSync()
+
   const consoleHeight = useStore(consoleState.$height)
   const logs = useStore(consoleState.$logs)
   const selectedLogIds = useStore(consoleState.$selectedLogIds)
@@ -195,14 +189,14 @@ export function PreviewConsolePanel({
       return
     }
 
-    const block = [copy.promptHeader, '```', ...entries.map(formatLogLine), '```'].join('\n')
+    const block = ['Preview console:', '```', ...entries.map(formatLogLine), '```'].join('\n')
 
     requestComposerInsert(block, { mode: 'block', target: 'main' })
     consoleState.clearSelection()
     notify({
       kind: 'success',
-      title: copy.sentTitle,
-      message: copy.sentMessage(entries.length)
+      title: 'Sent to chat',
+      message: `${entries.length} log entr${entries.length === 1 ? 'y' : 'ies'} added to composer`
     })
   }
 
@@ -212,7 +206,7 @@ export function PreviewConsolePanel({
       style={{ '--preview-console-height': `${consoleHeight}px` } as CSSProperties}
     >
       <div
-        aria-label={copy.resize}
+        aria-label={t('previewConsole.resizeLabel')}
         className="group absolute inset-x-0 -top-1 z-1 h-2 cursor-row-resize"
         onDoubleClick={() => consoleState.setHeight(CONSOLE_HEADER_HEIGHT)}
         onPointerDown={startConsoleResize}
@@ -223,10 +217,10 @@ export function PreviewConsolePanel({
       <div className="flex h-8 shrink-0 items-center justify-between border-b border-border/50 px-2">
         <div className="flex items-center gap-2 text-[0.6875rem] font-medium text-muted-foreground">
           <PanelBottom className="size-3.5" />
-          {copy.title}
+          Preview Console
           {selectedLogIds.size > 0 && (
             <span className="rounded-full bg-muted px-1.5 py-px text-[0.5625rem] text-muted-foreground">
-              {copy.selected(selectedLogIds.size)}
+              {selectedLogIds.size} selected
             </span>
           )}
         </div>
@@ -235,30 +229,36 @@ export function PreviewConsolePanel({
             className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[0.625rem] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
             disabled={sendableLogs.length === 0}
             onClick={() => sendLogsToComposer(sendableLogs)}
+            title={
+              visibleSelection.length > 0
+                ? `Send ${visibleSelection.length} selected to chat`
+                : 'Send all log entries to chat'
+            }
             type="button"
           >
             <Send className="size-3" />
-            {copy.sendToChat}
+            Send to chat
           </button>
           <CopyButton
             appearance="inline"
             className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[0.625rem] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
             disabled={sendableLogs.length === 0}
-            errorMessage={copy.copyFailed}
+            errorMessage="Could not copy console output"
             iconClassName="size-3"
-            label={visibleSelection.length > 0 ? copy.copySelected : copy.copyAll}
+            label={visibleSelection.length > 0 ? 'Copy selected to clipboard' : 'Copy all to clipboard'}
             text={() => formatConsoleEntries(sendableLogs)}
           >
-            {copy.copy}
+            Copy
           </CopyButton>
           <button
             className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[0.625rem] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
             disabled={logs.length === 0}
             onClick={consoleState.clear}
+            title="Clear console"
             type="button"
           >
             <Trash2 className="size-3" />
-            {copy.clear}
+            Clear
           </button>
         </div>
       </div>
@@ -282,7 +282,7 @@ export function PreviewConsolePanel({
             )
           })
         ) : (
-          <div className="py-2 text-muted-foreground/70">{copy.empty}</div>
+          <div className="py-2 text-muted-foreground/70">{t('previewConsole.noMessages')}</div>
         )}
       </div>
     </div>

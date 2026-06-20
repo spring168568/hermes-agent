@@ -1,7 +1,6 @@
 import { atom } from 'nanostores'
 
 import type { DesktopBootProgress } from '@/global'
-import { translateNow } from '@/i18n'
 
 export interface DesktopBootState extends DesktopBootProgress {
   visible: boolean
@@ -10,7 +9,7 @@ export interface DesktopBootState extends DesktopBootProgress {
 const INITIAL_BOOT_STATE: DesktopBootState = {
   error: null,
   fakeMode: false,
-  message: translateNow('boot.steps.startingHermesDesktop'),
+  message: 'Starting Hermes Desktop…',
   phase: 'renderer.init',
   progress: 2,
   running: true,
@@ -62,7 +61,7 @@ export function setDesktopBootStep(step: {
   })
 }
 
-export function completeDesktopBoot(message = translateNow('boot.ready')) {
+export function completeDesktopBoot(message = 'Hermes Desktop is ready') {
   const current = $desktopBoot.get()
   $desktopBoot.set({
     ...current,
@@ -81,7 +80,7 @@ export function failDesktopBoot(message: string) {
   $desktopBoot.set({
     ...current,
     error: message,
-    message: translateNow('boot.desktopBootFailedWithMessage', message),
+    message: `Desktop boot failed: ${message}`,
     phase: 'renderer.error',
     progress: clampProgress(current.progress),
     running: false,

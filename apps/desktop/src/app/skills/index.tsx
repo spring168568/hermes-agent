@@ -2,22 +2,20 @@ import type * as React from 'react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { PageLoader } from '@/components/page-loader'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
+import { Badge } from '@/components/ui/badge'
 import { Switch } from '@/components/ui/switch'
 import { TextTab, TextTabMeta } from '@/components/ui/text-tab'
 import { getSkills, getToolsets, toggleSkill, toggleToolset } from '@/hermes'
-import { useI18n } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { notify, notifyError } from '@/store/notifications'
 import type { SkillInfo, ToolsetInfo } from '@/types/hermes'
 
-import { useRefreshHotkey } from '../hooks/use-refresh-hotkey'
+import { useTranslation } from '@/hooks/use-translation'
 import { useRouteEnumParam } from '../hooks/use-route-enum-param'
-import { PAGE_INSET_X } from '../layout-constants'
 import { PageSearchShell } from '../page-search-shell'
-import { asText, includesQuery, prettyName, toolNames, toolsetDisplayLabel } from '../settings/helpers'
+import { asText, includesQuery, prettyName, toolNames } from '../settings/helpers'
 import { ToolsetConfigPanel } from '../settings/toolset-config-panel'
 import type { SetStatusbarItemGroup } from '../shell/statusbar-controls'
 
@@ -55,17 +53,14 @@ function filteredToolsets(toolsets: ToolsetInfo[], query: string): ToolsetInfo[]
         return true
       }
 
-      const label = toolsetDisplayLabel(toolset)
-
       return (
         includesQuery(toolset.name, q) ||
-        includesQuery(label, q) ||
         includesQuery(toolset.label, q) ||
         includesQuery(toolset.description, q) ||
         toolNames(toolset).some(name => includesQuery(name, q))
       )
     })
-    .sort((a, b) => toolsetDisplayLabel(a).localeCompare(toolsetDisplayLabel(b)))
+    .sort((a, b) => asText(a.label || a.name).localeCompare(asText(b.label || b.name)))
 }
 
 interface SkillsViewProps extends React.ComponentProps<'section'> {
@@ -73,7 +68,7 @@ interface SkillsViewProps extends React.ComponentProps<'section'> {
 }
 
 export function SkillsView({ setStatusbarItemGroup: _setStatusbarItemGroup, ...props }: SkillsViewProps) {
-  const { t } = useI18n()
+  const { t } = useTranslation()
   const [mode, setMode] = useRouteEnumParam('tab', SKILLS_MODES, 'skills')
 
   const [query, setQuery] = useState('')
@@ -93,19 +88,17 @@ export function SkillsView({ setStatusbarItemGroup: _setStatusbarItemGroup, ...p
       setSkills(nextSkills)
       setToolsets(nextToolsets)
     } catch (err) {
-      notifyError(err, t.skills.skillsLoadFailed)
+      notifyError(err, 'Skills failed to load')
     } finally {
       setRefreshing(false)
     }
-  }, [t])
+  }, [])
 
   const refreshToolsets = useCallback(() => {
     getToolsets()
       .then(setToolsets)
-      .catch(err => notifyError(err, t.skills.toolsetsRefreshFailed))
-  }, [t])
-
-  useRefreshHotkey(refreshCapabilities)
+      .catch(err => notifyError(err, 'Toolsets failed to refresh'))
+  }, [])
 
   useEffect(() => {
     void refreshCapabilities()
@@ -157,11 +150,11 @@ export function SkillsView({ setStatusbarItemGroup: _setStatusbarItemGroup, ...p
       setSkills(current => current?.map(row => (row.name === skill.name ? { ...row, enabled } : row)) ?? current)
       notify({
         kind: 'success',
-        title: enabled ? t.skills.skillEnabled : t.skills.skillDisabled,
-        message: t.skills.appliesToNewSessions(skill.name)
+        title: enabled ? 'Skill enabled' : 'Skill disabled',
+        message: `${skill.name} applies to new sessions.`
       })
     } catch (err) {
-      notifyError(err, t.skills.failedToUpdate(skill.name))
+      notifyError(err, `Failed to update ${skill.name}`)
     } finally {
       setSavingSkill(null)
     }
@@ -178,11 +171,11 @@ export function SkillsView({ setStatusbarItemGroup: _setStatusbarItemGroup, ...p
       )
       notify({
         kind: 'success',
-        title: enabled ? t.skills.toolsetEnabled : t.skills.toolsetDisabled,
-        message: t.skills.appliesToNewSessions(toolsetDisplayLabel(toolset))
+        title: enabled ? 'Toolset enabled' : 'Toolset disabled',
+        message: `${asText(toolset.label || toolset.name)} applies to new sessions.`
       })
     } catch (err) {
-      notifyError(err, t.skills.failedToUpdate(toolsetDisplayLabel(toolset)))
+      notifyError(err, `Failed to update ${asText(toolset.label || toolset.name)}`)
     } finally {
       setSavingToolset(null)
     }
@@ -192,34 +185,43 @@ export function SkillsView({ setStatusbarItemGroup: _setStatusbarItemGroup, ...p
     <PageSearchShell
       {...props}
       filters={
-        mode === 'skills' && categories.length > 0 ? (
-          <>
-            <TextTab active={activeCategory === null} onClick={() => setActiveCategory(null)}>
-              {t.skills.all} <TextTabMeta>{totalSkills}</TextTabMeta>
+        <>
+          <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+            <TextTab active={mode === 'skills'} onClick={() => setMode('skills')}>
+              {t('skills.title')}
             </TextTab>
-            {categories.map(category => (
-              <TextTab
-                active={activeCategory === category.key}
-                key={category.key}
-                onClick={() => setActiveCategory(activeCategory === category.key ? null : category.key)}
-              >
-                {prettyName(category.key)} <TextTabMeta>{category.count}</TextTabMeta>
+            <TextTab active={mode === 'toolsets'} onClick={() => setMode('toolsets')}>
+              Toolsets
+            </TextTab>
+          </div>
+          {mode === 'skills' && categories.length > 0 && (
+            <div className="flex flex-wrap justify-center gap-x-2 gap-y-1">
+              <TextTab active={activeCategory === null} onClick={() => setActiveCategory(null)}>
+                All <TextTabMeta>{totalSkills}</TextTabMeta>
               </TextTab>
-            ))}
-          </>
-        ) : undefined
+              {categories.map(category => (
+                <TextTab
+                  active={activeCategory === category.key}
+                  key={category.key}
+                  onClick={() => setActiveCategory(activeCategory === category.key ? null : category.key)}
+                >
+                  {prettyName(category.key)} <TextTabMeta>{category.count}</TextTabMeta>
+                </TextTab>
+              ))}
+            </div>
+          )}
+        </>
       }
       onSearchChange={setQuery}
-      searchHidden={mode === 'skills' ? (skills?.length ?? 0) === 0 : (toolsets?.length ?? 0) === 0}
-      searchPlaceholder={mode === 'skills' ? t.skills.searchSkills : t.skills.searchToolsets}
+      searchPlaceholder={mode === 'skills' ? t('skills.search') : 'Search toolsets...'}
       searchTrailingAction={
         <Button
-          aria-label={refreshing ? t.skills.refreshing : t.skills.refresh}
+          aria-label={refreshing ? 'Refreshing skills' : 'Refresh skills'}
           className="text-(--ui-text-tertiary) hover:bg-transparent hover:text-foreground"
           disabled={refreshing}
           onClick={() => void refreshCapabilities()}
           size="icon-xs"
-          title={refreshing ? t.skills.refreshing : t.skills.refresh}
+          title={refreshing ? 'Refreshing skills' : 'Refresh skills'}
           type="button"
           variant="ghost"
         >
@@ -227,33 +229,21 @@ export function SkillsView({ setStatusbarItemGroup: _setStatusbarItemGroup, ...p
         </Button>
       }
       searchValue={query}
-      tabs={
-        <>
-          <TextTab active={mode === 'skills'} onClick={() => setMode('skills')}>
-            {t.skills.tabSkills}
-          </TextTab>
-          <TextTab active={mode === 'toolsets'} onClick={() => setMode('toolsets')}>
-            {t.skills.tabToolsets}
-          </TextTab>
-        </>
-      }
     >
       {!skills || !toolsets ? (
-        <PageLoader label={t.skills.loading} />
+        <PageLoader label="Loading capabilities..." />
       ) : mode === 'skills' ? (
-        <div className={cn('h-full overflow-y-auto py-3', PAGE_INSET_X)}>
+        <div className="h-full overflow-y-auto px-4 py-3">
           {visibleSkills.length === 0 ? (
-            <EmptyState description={t.skills.noSkillsDesc} title={t.skills.noSkillsTitle} />
+            <EmptyState description="Try a broader search or different category." title={t('skills.noResults')} />
           ) : (
             <div className="space-y-4">
               {skillGroups.map(([category, list]) => (
                 <div className="space-y-1.5" key={category}>
-                  {activeCategory === null && (
-                    <div className="text-[0.68rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-                      {prettyName(category)}
-                    </div>
-                  )}
-                  <div>
+                  <div className="text-[0.68rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                    {prettyName(category)}
+                  </div>
+                  <div className="divide-y divide-(--ui-stroke-quaternary)">
                     {list.map(skill => (
                       <div
                         className="grid gap-3 px-0 py-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
@@ -262,7 +252,7 @@ export function SkillsView({ setStatusbarItemGroup: _setStatusbarItemGroup, ...p
                         <div className="min-w-0">
                           <div className="truncate text-sm font-medium">{skill.name}</div>
                           <p className="mt-0.5 text-xs text-muted-foreground">
-                            {asText(skill.description) || t.skills.noDescription}
+                            {asText(skill.description) || 'No description.'}
                           </p>
                         </div>
                         <Switch
@@ -279,18 +269,18 @@ export function SkillsView({ setStatusbarItemGroup: _setStatusbarItemGroup, ...p
           )}
         </div>
       ) : (
-        <div className={cn('h-full overflow-y-auto py-3', PAGE_INSET_X)}>
+        <div className="h-full overflow-y-auto px-4 py-3">
           {visibleToolsets.length === 0 ? (
-            <EmptyState description={t.skills.noToolsetsDesc} title={t.skills.noToolsetsTitle} />
+            <EmptyState description="Try a broader search query." title="No toolsets found" />
           ) : (
             <div className="space-y-2">
               <div className="text-xs text-muted-foreground">
-                {t.skills.toolsetsEnabled(enabledToolsets, toolsets.length)}
+                {enabledToolsets}/{toolsets.length} toolsets enabled
               </div>
-              <div>
+              <div className="divide-y divide-(--ui-stroke-quaternary)">
                 {visibleToolsets.map(toolset => {
                   const tools = toolNames(toolset)
-                  const label = toolsetDisplayLabel(toolset)
+                  const label = asText(toolset.label || toolset.name)
                   const expanded = expandedToolset === toolset.name
 
                   return (
@@ -300,19 +290,19 @@ export function SkillsView({ setStatusbarItemGroup: _setStatusbarItemGroup, ...p
                         <div className="flex shrink-0 items-center gap-1.5">
                           <button
                             aria-expanded={expanded}
-                            aria-label={t.skills.configureToolset(label)}
-                            className="cursor-pointer rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                            aria-label={`Configure ${label}`}
+                            className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                             onClick={() =>
                               setExpandedToolset(current => (current === toolset.name ? null : toolset.name))
                             }
                             type="button"
                           >
                             <StatusPill active={toolset.configured}>
-                              {toolset.configured ? t.skills.configured : t.skills.needsKeys}
+                              {toolset.configured ? 'Configured' : 'Needs keys'}
                             </StatusPill>
                           </button>
                           <Switch
-                            aria-label={t.skills.toggleToolset(label)}
+                            aria-label={`Toggle ${label} toolset`}
                             checked={toolset.enabled}
                             disabled={savingToolset === toolset.name}
                             onCheckedChange={checked => void handleToggleToolset(toolset, checked)}
@@ -320,7 +310,7 @@ export function SkillsView({ setStatusbarItemGroup: _setStatusbarItemGroup, ...p
                         </div>
                       </div>
                       <p className="mt-1 text-xs text-muted-foreground">
-                        {asText(toolset.description) || t.skills.noDescription}
+                        {asText(toolset.description) || 'No description.'}
                       </p>
                       {tools.length > 0 && (
                         <div className="mt-2 flex flex-wrap gap-1">
